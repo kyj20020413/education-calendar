@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>관리자 업로드</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:"Malgun Gothic",sans-serif;background:#f0f2f5;display:flex;
+  align-items:center;justify-content:center;min-height:100vh;}
+.card{background:#fff;border-radius:12px;padding:40px;width:420px;
+  box-shadow:0 4px 20px rgba(0,0,0,.1);}
+h1{font-size:20px;color:#3d5a99;margin-bottom:8px;}
+.sub{font-size:13px;color:#888;margin-bottom:28px;}
+label{display:block;font-size:13px;color:#555;margin-bottom:6px;font-weight:bold;}
+input[type=file],input[type=password]{width:100%;padding:10px 12px;border:1px solid #ddd;
+  border-radius:8px;font-size:14px;margin-bottom:18px;outline:none;font-family:inherit;}
+input[type=file]:focus,input[type=password]:focus{border-color:#4a90d9;}
+button{width:100%;padding:12px;background:#3d5a99;color:#fff;border:none;
+  border-radius:8px;font-size:15px;cursor:pointer;font-family:inherit;}
+button:hover{background:#2e4580;}
+button:disabled{background:#aaa;cursor:not-allowed;}
+#result{margin-top:16px;padding:12px 16px;border-radius:8px;font-size:14px;display:none;}
+#result.ok{background:#d4edda;color:#155724;border:1px solid #c3e6cb;}
+#result.err{background:#f8d7da;color:#721c24;border:1px solid #f5c6cb;}
+.back{display:block;text-align:center;margin-top:20px;font-size:13px;
+  color:#3d5a99;text-decoration:none;}
+.back:hover{text-decoration:underline;}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>&#128274; 관리자 업로드</h1>
+  <p class="sub">엑셀 파일을 업로드하면 모든 사용자의 캘린더가 즉시 업데이트됩니다.</p>
+
+  <label>엑셀 파일 선택 (.xls / .xlsx)</label>
+  <input type="file" id="file-input" accept=".xls,.xlsx">
+
+  <label>관리자 비밀번호</label>
+  <input type="password" id="pw-input" placeholder="비밀번호를 입력하세요" onkeydown="if(event.key==='Enter')doUpload()">
+
+  <button id="upload-btn" onclick="doUpload()">&#128228; 업로드</button>
+
+  <div id="result"></div>
+  <a href="/" class="back">&#8592; 캘린더로 돌아가기</a>
+</div>
+<script>
+function doUpload(){
+  var file=document.getElementById('file-input').files[0];
+  var pw=document.getElementById('pw-input').value;
+  var btn=document.getElementById('upload-btn');
+  var res=document.getElementById('result');
+
+  if(!file){showResult('err','파일을 선택해 주세요.');return;}
+  if(!pw){showResult('err','비밀번호를 입력해 주세요.');return;}
+
+  btn.disabled=true;btn.textContent='업로드 중...';
+  res.style.display='none';
+
+  var fd=new FormData();
+  fd.append('file',file);
+  fd.append('password',pw);
+
+  fetch('/api/upload',{method:'POST',body:fd})
+    .then(function(r){return r.json();})
+    .then(function(data){
+      if(data.ok){
+        showResult('ok','&#10003; 업로드 완료! 총 '+data.count+'건의 일정이 등록됐습니다.');
+        document.getElementById('file-input').value='';
+        document.getElementById('pw-input').value='';
+      }else{
+        showResult('err','오류: '+(data.error||'알 수 없는 오류'));
+      }
+    })
+    .catch(function(){showResult('err','서버 연결에 실패했습니다.');})
+    .finally(function(){btn.disabled=false;btn.textContent='&#128228; 업로드';});
+}
+function showResult(type,msg){
+  var el=document.getElementById('result');
+  el.className=type;el.innerHTML=msg;el.style.display='block';
+}
+</script>
+</body>
+</html>

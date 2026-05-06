@@ -1,0 +1,5 @@
+schedule.xls
+events_cache.json
+__pycache__/
+*.pyc
+.env

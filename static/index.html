@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>교육일정 캘린더</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:"Malgun Gothic",sans-serif;background:#f0f2f5;color:#333;}
+#app{display:flex;flex-direction:column;height:100vh;}
+
+/* loading / empty */
+#status-screen{display:flex;align-items:center;justify-content:center;flex-direction:column;
+  gap:16px;flex:1;background:#fff;margin:20px;border-radius:12px;
+  box-shadow:0 2px 12px rgba(0,0,0,.08);}
+#status-screen .icon{font-size:48px;}
+#status-screen p{font-size:16px;color:#666;}
+#status-screen small{font-size:13px;color:#aaa;}
+#status-screen a{color:#3d5a99;text-decoration:none;font-size:14px;}
+#status-screen a:hover{text-decoration:underline;}
+
+/* main */
+#main{display:none;flex:1;overflow:hidden;}
+#main.visible{display:flex;}
+
+/* cal area */
+#cal-area{flex:1;display:flex;flex-direction:column;overflow:hidden;}
+#toolbar{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#fff;
+  border-bottom:1px solid #ddd;flex-wrap:wrap;}
+#toolbar button{border:1px solid #ccc;background:#fff;padding:5px 12px;
+  border-radius:6px;cursor:pointer;font-size:13px;}
+#toolbar button:hover{background:#eee;}
+#month-label{font-size:18px;font-weight:bold;min-width:140px;text-align:center;}
+#toolbar select{border:1px solid #ccc;border-radius:6px;padding:5px 8px;font-size:13px;}
+#admin-btn{margin-left:auto;background:#fffbe6!important;border-color:#e0a800!important;
+  color:#856404;font-size:12px;}
+#cal-wrap{flex:1;overflow-y:auto;padding:12px;}
+#cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;}
+.dow-header{text-align:center;font-size:12px;font-weight:bold;padding:6px 0;color:#555;}
+.dow-header:first-child{color:#e74c3c;}
+.dow-header:last-child{color:#3498db;}
+.day-cell{background:#fff;border:1px solid #e0e0e0;border-radius:6px;min-height:100px;
+  padding:6px;cursor:pointer;transition:box-shadow .15s;}
+.day-cell:hover{box-shadow:0 2px 8px rgba(0,0,0,.12);}
+.day-cell.today{border-color:#4a90d9;background:#f0f7ff;}
+.day-cell.selected{box-shadow:0 0 0 2px #4a90d9 inset;}
+.day-cell.other-month{opacity:.4;}
+.day-num{font-size:13px;font-weight:bold;margin-bottom:4px;}
+.day-cell.sunday .day-num{color:#e74c3c;}
+.day-cell.saturday .day-num{color:#3498db;}
+.chip{font-size:10px;padding:2px 5px;border-radius:10px;margin-bottom:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff;cursor:pointer;display:block;}
+.more-chip{font-size:10px;color:#888;padding:1px 4px;cursor:pointer;display:block;}
+.c0{background:#e74c3c}.c1{background:#3498db}.c2{background:#27ae60}
+.c3{background:#8e44ad}.c4{background:#e67e22}.c5{background:#16a085}
+.c6{background:#c0392b}.c7{background:#2980b9}.c8{background:#d35400}.c9{background:#7f8c8d}
+
+/* sidebar */
+#sidebar{width:320px;min-width:260px;background:#fff;border-left:1px solid #ddd;
+  display:flex;flex-direction:column;overflow:hidden;}
+#sidebar-header{padding:16px;background:#3d5a99;color:#fff;font-size:15px;font-weight:bold;}
+#detail-panel{flex:1;overflow-y:auto;padding:16px;}
+#detail-panel .placeholder{color:#aaa;font-size:14px;text-align:center;margin-top:40px;}
+.event-card{background:#f8f9fa;border-radius:8px;padding:12px;margin-bottom:12px;border-left:4px solid #4a90d9;}
+.event-card h3{font-size:14px;margin-bottom:8px;color:#333;}
+.event-card table{width:100%;font-size:12px;border-collapse:collapse;}
+.event-card td{padding:3px 4px;vertical-align:top;}
+.event-card td:first-child{color:#888;white-space:nowrap;width:72px;}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- 로딩 / 데이터 없음 화면 -->
+<div id="status-screen">
+  <div class="icon" id="status-icon">&#9200;</div>
+  <p id="status-msg">데이터를 불러오는 중입니다...</p>
+  <small id="status-sub"></small>
+  <a href="/upload" id="status-link" style="display:none">&#128274; 관리자 업로드 페이지로 이동</a>
+</div>
+
+<!-- 메인 캘린더 -->
+<div id="main">
+  <div id="cal-area">
+    <div id="toolbar">
+      <button onclick="changeMonth(-1)">&#9664;</button>
+      <span id="month-label"></span>
+      <button onclick="changeMonth(1)">&#9654;</button>
+      <button onclick="goToday()">오늘</button>
+      <select id="filter-region" onchange="render()"><option value="">전체 지역</option></select>
+      <select id="filter-course" onchange="render()"><option value="">전체 교육과정</option></select>
+      <button id="admin-btn" onclick="location.href='/upload'">&#128274; 관리자</button>
+    </div>
+    <div id="cal-wrap"><div id="cal-grid"></div></div>
+  </div>
+  <div id="sidebar">
+    <div id="sidebar-header">&#128203; 일정 상세</div>
+    <div id="detail-panel"><p class="placeholder">날짜를 클릭하면 상세 일정이 표시됩니다.</p></div>
+  </div>
+</div>
+
+</div>
+<script>
+var events=[], curYear, curMonth, selectedDateKey=null;
+var courseColorMap={}, colorIndex=0, expandedDates={};
+var today=new Date();
+curYear=today.getFullYear(); curMonth=today.getMonth();
+
+// ── 초기 데이터 로드 ──
+fetch('/api/data')
+  .then(function(r){return r.json();})
+  .then(function(data){
+    if(!data||data.length===0){
+      document.getElementById('status-icon').textContent='📭';
+      document.getElementById('status-msg').textContent='등록된 일정 데이터가 없습니다.';
+      document.getElementById('status-sub').textContent='관리자가 엑셀 파일을 업로드하면 자동으로 표시됩니다.';
+      document.getElementById('status-link').style.display='';
+      return;
+    }
+    events=data;
+    document.getElementById('status-screen').style.display='none';
+    populateFilters();
+    document.getElementById('main').classList.add('visible');
+    render();
+  })
+  .catch(function(){
+    document.getElementById('status-icon').textContent='⚠️';
+    document.getElementById('status-msg').textContent='서버 연결에 실패했습니다.';
+    document.getElementById('status-sub').textContent='잠시 후 새로고침 해주세요.';
+  });
+
+// ── Helpers ──
+function courseColor(n){
+  if(!courseColorMap[n]){courseColorMap[n]='c'+(colorIndex%10);colorIndex++;}
+  return courseColorMap[n];
+}
+function dateKey(d){
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+
+// ── Filters ──
+function populateFilters(){
+  var regions=[...new Set(events.map(function(e){return e.region;}).filter(Boolean))].sort();
+  var courses=[...new Set(events.map(function(e){return e.course;}).filter(Boolean))].sort();
+  var rSel=document.getElementById('filter-region');
+  rSel.innerHTML='<option value="">전체 지역</option>';
+  regions.forEach(function(r){var o=document.createElement('option');o.value=r;o.textContent=r;rSel.appendChild(o);});
+  var cSel=document.getElementById('filter-course');
+  cSel.innerHTML='<option value="">전체 교육과정</option>';
+  courses.forEach(function(c){var o=document.createElement('option');o.value=c;o.textContent=c;cSel.appendChild(o);});
+}
+function filteredEvents(){
+  var r=document.getElementById('filter-region').value;
+  var c=document.getElementById('filter-course').value;
+  return events.filter(function(e){return(!r||e.region===r)&&(!c||e.course===c);});
+}
+
+// ── Calendar ──
+function render(){
+  document.getElementById('month-label').textContent=curYear+'년 '+(curMonth+1)+'월';
+  var evts=filteredEvents();
+  var byDate={};
+  evts.forEach(function(e){if(!byDate[e.key])byDate[e.key]=[];byDate[e.key].push(e);});
+  var grid=document.getElementById('cal-grid');
+  grid.innerHTML='';
+  ['일','월','화','수','목','금','토'].forEach(function(d){
+    var h=document.createElement('div');h.className='dow-header';h.textContent=d;grid.appendChild(h);
+  });
+  var firstDay=new Date(curYear,curMonth,1).getDay();
+  var daysInMonth=new Date(curYear,curMonth+1,0).getDate();
+  var todayKey=dateKey(today);
+  for(var i=0;i<firstDay;i++)
+    grid.appendChild(makeCell(curYear,curMonth,-firstDay+i+1,byDate,todayKey,true));
+  for(var d=1;d<=daysInMonth;d++)
+    grid.appendChild(makeCell(curYear,curMonth,d,byDate,todayKey,false));
+  var total=firstDay+daysInMonth;
+  var remain=total%7===0?0:7-(total%7);
+  for(var i2=1;i2<=remain;i2++)
+    grid.appendChild(makeCell(curYear,curMonth+1,i2,byDate,todayKey,true));
+}
+
+function makeCell(year,month,day,byDate,todayKey,otherMonth){
+  var cd=new Date(year,month,day);
+  var key=dateKey(cd);
+  var dow=cd.getDay();
+  var cell=document.createElement('div');
+  cell.className='day-cell'
+    +(otherMonth?' other-month':'')
+    +(key===todayKey?' today':'')
+    +(key===selectedDateKey?' selected':'')
+    +(dow===0?' sunday':dow===6?' saturday':'');
+  var numDiv=document.createElement('div');
+  numDiv.className='day-num';numDiv.textContent=cd.getDate();cell.appendChild(numDiv);
+  var dayEvts=byDate[key]||[];
+  var MAX=3;
+  var isExpanded=!!expandedDates[key];
+  var showCount=isExpanded?dayEvts.length:MAX;
+  dayEvts.slice(0,showCount).forEach(function(e){
+    var chip=document.createElement('span');
+    chip.className='chip '+courseColor(e.course);
+    chip.title=e.course+' | '+e.institution;
+    chip.textContent=(e.institution||e.course).substring(0,14);
+    chip.onclick=function(ev){ev.stopPropagation();selectDate(key,dayEvts);};
+    cell.appendChild(chip);
+  });
+  if(dayEvts.length>MAX){
+    var more=document.createElement('span');
+    more.className='more-chip';
+    if(isExpanded){
+      more.textContent='▲ 접기';
+      more.onclick=function(ev){ev.stopPropagation();expandedDates[key]=false;render();};
+    }else{
+      more.textContent='+'+(dayEvts.length-MAX)+'건 더보기';
+      more.onclick=function(ev){ev.stopPropagation();expandedDates[key]=true;render();};
+    }
+    cell.appendChild(more);
+  }
+  cell.onclick=function(){selectDate(key,dayEvts);};
+  return cell;
+}
+
+function selectDate(key,evts){selectedDateKey=key;render();showDetail(key,evts);}
+
+function showDetail(key,evts){
+  var panel=document.getElementById('detail-panel');
+  if(!evts||evts.length===0){
+    panel.innerHTML='<p class="placeholder">선택한 날짜에 일정이 없습니다.</p>';return;
+  }
+  var pts=key.split('-');
+  var dnames=['일','월','화','수','목','금','토'];
+  var dateStr=pts[0]+'년 '+(+pts[1])+'월 '+(+pts[2])+'일'
+    +' ('+dnames[new Date(+pts[0],+pts[1]-1,+pts[2]).getDay()]+')';
+  var html='<div style="font-weight:bold;font-size:14px;margin-bottom:12px;color:#3d5a99">'
+    +dateStr+' &middot; '+evts.length+'건</div>';
+  evts.forEach(function(e,idx){
+    var totalStr='';
+    if(e.total){
+      var n=parseFloat(String(e.total).replace(/,/g,''));
+      totalStr=isNaN(n)?e.total:n.toLocaleString()+'원';
+    }
+    var trs=[
+      ['시간',e.time],['지역',e.region],['교육형태',e.eduType],
+      ['교육과정',e.course],['기관명',e.institution],
+      ['교육인원',e.count?e.count+'명':''],
+      ['교육비',totalStr],['주강사',e.instructor],['보조강사',e.assistInst]
+    ].filter(function(r){return r[1];});
+    html+='<div class="event-card"><h3>'+(idx+1)+'. '+(e.institution||e.course)+'</h3>'
+      +'<table>'+trs.map(function(r){
+        return '<tr><td>'+r[0]+'</td><td>'+r[1]+'</td></tr>';
+      }).join('')+'</table></div>';
+  });
+  panel.innerHTML=html;
+}
+
+function changeMonth(d){
+  curMonth+=d;
+  if(curMonth>11){curMonth=0;curYear++;}
+  if(curMonth<0){curMonth=11;curYear--;}
+  expandedDates={};
+  render();
+}
+function goToday(){curYear=today.getFullYear();curMonth=today.getMonth();render();}
+</script>
+</body>
+</html>
